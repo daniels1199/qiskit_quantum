@@ -1,0 +1,5 @@
+.env
+venv/
+*.png
+.iynb_checkpoints/
+shor_solver.py

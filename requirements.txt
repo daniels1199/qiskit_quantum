@@ -1,0 +1,14 @@
+# Core Quantum Computing Framework (Qiskit 1.x / 2.x compatible)
+qiskit>=1.0.0
+qiskit-aer>=0.14.0
+
+# Numerical & Scientific Computing
+numpy>=1.26.0
+
+# Visualization & Plotting
+matplotlib>=3.8.0
+
+# Optional: Interactive Notebook & Execution Timing
+jupyter>=1.0.0
+ipykernel>=6.29.0
+ipython-autotime>=0.3.2
