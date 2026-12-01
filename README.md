@@ -62,8 +62,10 @@ Em simuladores clássicos, construir portas de exponenciação modular via matri
 
 ### Conclusão sobre a Barreira Exponencial
 Os testes demonstram empiricamente a fronteira física da simulação matricial:
-* **Até 11 bits ($N \le 2047$):** Matrizes de 4096 × 4096 (~256 MB cada) operam com pico de **~4,5 GB de RAM** no terminal Linux.
-* **A partir de 12 bits ($N \ge 2049$):** O salto para matrizes de 8192 × 8192 (~1,07 GB cada) somado aos buffers internos de multiplicação do `Statevector` ultrapassa os 12 GB disponíveis, ilustrando por que circuitos aritméticos nativos (*QFT Adders*) e hardware quântico real são indispensáveis em escalas maiores.
+
+* **Até 11 bits ($N \le 2047$):** Matrizes de 4096 × 4096 (~256 MB cada) operam com pico de **66,4% da memória física (~5,3 GB de RAM)** registrados no `htop` durante a execução de `N = 2047` no terminal Linux.
+
+* **A partir de 12 bits ($N \ge 2049$):** O salto para matrizes de 8192 × 8192 (~1,07 GB cada) somado aos buffers internos de multiplicação do `Statevector` ultrapassa os 12 GB disponíveis (8 GB RAM + 4 GB Swap), ilustrando por que circuitos aritméticos nativos (*QFT Adders*) e hardware quântico real são indispensáveis em escalas maiores.
 
 ---
 
