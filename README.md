@@ -24,7 +24,10 @@ $$p, q = \text{mdc}\left(a^{r/2} \pm 1, N\right)$$
 
 ## 🚀 Engenharia de Otimização (Superando o Gargalo Exponencial)
 
-Em simuladores clássicos, construir portas de exponenciação modular via matrizes unitárias explícitas esbarra rapidamente em dois muros: **tempo de decomposição de portas** e **estouro de memória RAM (OOM)**. Foram aplicadas 5 otimizações críticas para viabilizar circuitos de até **20 qubits** e matrizes de **4096 × 4096**:
+Em simuladores clássicos, escalar circuitos de exponenciação modular esbarra rapidamente em dois muros: **tempo de decomposição/multiplicação** e **estouro de memória RAM (OOM)**. O projeto evoluiu em duas fases de engenharia:
+
+### Fase 1: Otimizações Matriciais (`UnitaryGate` — Até 20 Qubits / Matrizes 4096 × 4096)
+Na primeira versão, foram aplicadas 5 otimizações críticas para viabilizar simulações matriciais até `N = 2047` (11 bits):
 
 1. **Construção Direta de Matrizes Controladas (`fast_controlled_modular_gate`):**
    * *Problema:* Chamar `UnitaryGate(U).control()` dispara algoritmos pesados de síntese (decomposição de Shannon/CSD) que levam minutos para matrizes $\ge 256 \times 256$.
@@ -42,9 +45,26 @@ Em simuladores clássicos, construir portas de exponenciação modular via matri
 
 ---
 
+### Fase 2: Permutação Vetorizada 1D (Rompendo a Barreira de 12 Bits até 24 Qubits)
+Para superar o limite quadrático $O(4^n)$ das matrizes densas e escalar até **20 bits (`N = 1022117`)**, foram implementadas 3 melhorias estruturais na Versão 2:
+
+6. **Eliminação Total de Matrizes Unitárias ($O(4^n) \to O(2^n)$):**
+   * *Problema:* Mesmo otimizadas, matrizes densas de 12 bits ($8192 \times 8192$) consomem ~1,07 GB cada e causam `Killed (OOM)` ao ultrapassar os 12 GB (RAM + Swap).
+   * *Solução:* Substituição completa do `UnitaryGate` pela aplicação direta da permutação modular sobre o vetor de estado 1D, reduzindo o consumo de memória de `N = 2047` de **~5,3 GB para 99,59 MB**.
+7. **Indexação e Remapeamento Vetorizado via NumPy:**
+   * *Problema:* Laços em Python puro sobre milhões de amplitudes são proibitivamente lentos.
+   * *Solução:* Uso de operações bitwise e indexação avançada vetorizada (`NumPy`) para permutar apenas os subespaços onde o qubit de controle está ativo (`1`), alcançando **56,8x de speedup** em `N = 2047` (`0,1113 s`) e viabilizando **24 qubits ($2^{24} = 16.777.216$ amplitudes)** com apenas **1,13 GB de RAM**.
+8. **Análise Espectral Automatizada dos Picos ($QFT^\dagger$):**
+   * Extração direta das amplitudes de maior probabilidade após a $QFT^\dagger$, exibindo estados da base, contagem de *shots*, fases ($\phi$), frações contínuas ($s/r$) e candidatos a período ($r$) em tempo real.
+
+---
+
+
 ## 📊 Benchmarks e Limites Empíricos de Hardware
 
 * **Ambiente de Teste:** Intel Core i3 | 8 GB RAM Física + 4 GB Swap | Arch Linux (ambiente terminal enxuto sem sobrecarga de navegador).
+
+### Versão 1: Simulação Matricial (`UnitaryGate` — Até 11 Bits)
 
 | Número (`N`) | Fatores Primos | Base (`a`) | Período Real ($r$) | Qubits (`Contagem + Trabalho`) | Dimensão da Matriz | Tempo Real (`Wall time`) | Ambiente / Método |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -57,17 +77,30 @@ Em simuladores clássicos, construir portas de exponenciação modular via matri
 | **`1007`** | `[19, 53]` | `666` | `4` | `20` (`10 + 10`) | 2048 × 2048 | `6,94 s` | Jupyter (`Statevector`) |
 | **`1073`** | `[29, 37]` | `75` | `4` | `15` (`4 + 11`) | 4096 × 4096 | `3,88 s` | Terminal Arch (`Statevector`) |
 | **`2033`** | **`[19, 107]`** | **`213`** | `36` *(div. 2)* | **`15` (`4 + 11`)** | **4096 × 4096** | **`4,61 s`** | Terminal Arch (`Statevector`) |
-| **`2047`** | **`[23, 89]`** | **`390`** | `4` | **`15` (`4 + 11`)** | **4096 × 4096** | **`6,32 s`** | **Terminal Arch - Teto Absoluto!** *[2¹¹ - 1]* |
-| **`3599`** | `[59, 61]` | `539` | `4` | `16` (`4 + 12`) | 8192 × 8192 | `Killed (OOM)` | Muro físico (> 12 GB RAM+Swap) |
-
-### Conclusão sobre a Barreira Exponencial
-Os testes demonstram empiricamente a fronteira física da simulação matricial:
-
-* **Até 11 bits ($N \le 2047$):** Matrizes de 4096 × 4096 (~256 MB cada) operam com pico de **66,4% da memória física (~5,3 GB de RAM)** registrados no `htop` durante a execução de `N = 2047` no terminal Linux.
-
-* **A partir de 12 bits ($N \ge 2049$):** O salto para matrizes de 8192 × 8192 (~1,07 GB cada) somado aos buffers internos de multiplicação do `Statevector` ultrapassa os 12 GB disponíveis (8 GB RAM + 4 GB Swap), ilustrando por que circuitos aritméticos nativos (*QFT Adders*) e hardware quântico real são indispensáveis em escalas maiores.
+| **`2047`** | **`[23, 89]`** | **`390`** | `4` | **`15` (`4 + 11`)** | **4096 × 4096** | **`6,32 s`** | **Teto V1 (~5,3 GB RAM)** *[2¹¹ - 1]* |
+| **`3599`** | `[59, 61]` | `539` | `4` | `16` (`4 + 12`) | 8192 × 8192 | `Killed (OOM)` | Muro físico V1 (> 12 GB RAM+Swap) |
 
 ---
+
+### Versão 2: Permutação Vetorizada 1D (11 a 20 Bits)
+
+Substituindo a alocação de matrizes unitárias densas $O(4^n)$ pela aplicação direta da permutação modular sobre o vetor de estado unidimensional $O(2^n)$, a **Versão 2** quebrou o muro físico de 12 bits e escalou a fatoração até **20 bits (`N = 1022117`)**:
+
+| Número (`N`) | Bits ($n_{\text{job}}$) | Fatores Primos | Base (`a`) | Período ($r$) | Qubits (`Contagem + Trabalho`) | Tempo Real (`Wall time`) | Pico de RAM | Comparativo / Status |
+| :--- | :---: | :--- | :---: | :---: | :--- | :---: | :---: | :--- |
+| **`2047`** | **11** | `[23, 89]` | `390` | `4` | `15` (`4 + 11`) | **`0,1113 s`** | **`99,59 MB`** | **56,8x mais rápido** que a V1 (`6,32 s`) |
+| **`3599`** | **12** | `[59, 61]` | `3244` | `2` | `16` (`4 + 12`) | **`0,1340 s`** | **`102,88 MB`** | Supera o antigo `Killed (OOM)` da V1 |
+| **`64507`** | **16** | `[251, 257]` | `32880` | `4` | `20` (`4 + 16`) | **`0,6855 s`** | **`174,84 MB`** | Fatoração sub-segundo em 20 qubits |
+| **`1022117`** | **20** | **`[1013, 1009]`** | **`630085`** | `2` | **`24` (`4 + 20`)** | **`30,2768 s`** | **`1131,38 MB`** | **Novo Limite Máximo Atingido** |
+
+---
+
+### Conclusão sobre a Barreira Exponencial e o Novo Limite Máximo
+Os benchmarks demonstram o impacto decisivo da escolha da estrutura de dados na simulação de circuitos quânticos:
+
+* **O Muro Matricial (V1 — Até 11 bits):** Na abordagem tradicional com `UnitaryGate`, o limite físico do hardware foi atingido em **`N = 2047`** (matrizes de 4096 × 4096 com pico de **~5,3 GB de RAM**). A partir de 12 bits (`N = 3599`), matrizes de 8192 × 8192 ultrapassavam os 12 GB disponíveis (8 GB RAM + 4 GB Swap), causando `Killed (OOM)`.
+* **O Salto Vetorizado 1D (V2 — Novo Limite em 20 bits / `N = 1022117`):** Ao explorar a natureza bijetora da exponenciação modular diretamente no vetor de estado 1D, a complexidade espacial caiu de $O(4^n)$ para $O(2^n)$. O mesmo `N = 2047` passou a rodar em **0,1113 s** usando **99,59 MB**, e o novo teto alcançado saltou para **`N = 1022117` (`1013 × 1009`)**, manipulando um espaço de estados de **24 qubits ($2^{24} = 16.777.216$ amplitudes)** em **30,28 segundos** com apenas **1,13 GB de RAM**.
+
 
 ## 💻 Como Executar
 
